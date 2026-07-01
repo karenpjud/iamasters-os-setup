@@ -47,28 +47,50 @@ if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
     return
 }
 
-# ── 1. Git ──
-Write-Host "$STEP 1/6  Git ===" -ForegroundColor White
-if (Get-Command git -ErrorAction SilentlyContinue) {
-    Good "Git ya está."
-} else {
-    Say "Instalando Git..."
-    winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements | Out-Null
-    Refresh-Path
-    Good "Git instalado."
+# Busca el bash de "Git for Windows" (evita el bash de WSL en System32,
+# que no sirve si WSL no está configurado).
+function Find-Bash {
+    # 1. En el PATH, pero NO el de System32 (ese es WSL)
+    foreach ($c in (Get-Command bash.exe -All -ErrorAction SilentlyContinue)) {
+        if ($c.Source -and $c.Source -notmatch '\\System32\\') { return $c.Source }
+    }
+    # 2. Junto al git.exe que haya instalado
+    $g = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($g -and $g.Source) {
+        $root = Split-Path (Split-Path $g.Source -Parent) -Parent
+        foreach ($rel in @('bin\bash.exe','usr\bin\bash.exe')) {
+            $p = Join-Path $root $rel
+            if (Test-Path $p) { return $p }
+        }
+    }
+    # 3. Rutas típicas de instalación de Git for Windows
+    foreach ($r in @("$env:ProgramFiles\Git","${env:ProgramFiles(x86)}\Git","$env:LOCALAPPDATA\Programs\Git")) {
+        foreach ($rel in @('bin\bash.exe','usr\bin\bash.exe')) {
+            $p = Join-Path $r $rel
+            if (Test-Path $p) { return $p }
+        }
+    }
+    return $null
 }
 
-# Localizar bash de Git (lo necesitamos para los scripts del OS)
-$bash = $null
-foreach ($p in @(
-    "$env:ProgramFiles\Git\bin\bash.exe",
-    "${env:ProgramFiles(x86)}\Git\bin\bash.exe",
-    "$env:LOCALAPPDATA\Programs\Git\bin\bash.exe"
-)) { if (Test-Path $p) { $bash = $p; break } }
+# ── 1. Git for Windows (con bash) ──
+Write-Host "$STEP 1/6  Git ===" -ForegroundColor White
+$bash = Find-Bash
+if ($bash) {
+    Good "Git con bash ya está."
+} else {
+    Say "Instalando Git for Windows (incluye bash)..."
+    winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements | Out-Null
+    Refresh-Path
+    $bash = Find-Bash
+}
 if (-not $bash) {
-    Warn "Git se instaló pero no encuentro 'bash'. Cierra esta ventana, abre PowerShell de nuevo y repite la línea."
+    Warn "Git se instaló pero aún no encuentro 'bash'."
+    Say  "Cierra ESTA ventana de PowerShell, abre una NUEVA y repite la misma línea."
+    Say  "(Windows a veces necesita reabrir la terminal para ver lo recién instalado.)"
     return
 }
+Good ("bash: " + $bash)
 
 # ── 2. GitHub CLI ──
 Write-Host "$STEP 2/6  GitHub CLI ===" -ForegroundColor White
